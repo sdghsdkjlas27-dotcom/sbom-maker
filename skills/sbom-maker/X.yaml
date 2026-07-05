@@ -1,0 +1,134 @@
+skill: sbom-maker
+version: "0.1.0"
+
+catalog:
+  kind: skill
+  audience: public
+  visibility: public
+  role: canonical
+
+harness:
+  cases:
+    - name: sbom-maker-sealed
+      runner: default
+      inputs:
+        target_name: "test-project"
+        target_repo: "https://github.com/example/test-project"
+        target_ref: "abc123def456"
+        package_lock_json: |
+          {"name":"test-project","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"test-project","version":"1.0.0","dependencies":{"express":"^4.18.0","lodash":"^4.17.21","moment":"^2.29.0"},"devDependencies":{"jest":"^29.0.0"}},"node_modules/accepts":{"version":"1.3.8","license":"MIT","dependencies":{"mime-types":"~2.1.34","negotiator":"0.6.3"}},"node_modules/debug":{"version":"4.3.4","license":"MIT","dependencies":{"ms":"2.1.2"}},"node_modules/express":{"version":"4.18.2","license":"MIT","dependencies":{"accepts":"~1.3.8","debug":"2.6.9","send":"0.18.0","serve-static":"1.15.0"}},"node_modules/jest":{"version":"29.7.0","license":"MIT","devDependencies":true},"node_modules/lodash":{"version":"4.17.21","license":"MIT"},"node_modules/mime-types":{"version":"2.1.35","license":"MIT","dependencies":{"mime-db":"1.52.0"}},"node_modules/moment":{"version":"2.29.4","license":"MIT"},"node_modules/ms":{"version":"2.1.2","license":"MIT"},"node_modules/negotiator":{"version":"0.6.3","license":"MIT"},"node_modules/send":{"version":"0.18.0","license":"MIT","dependencies":{"debug":"2.6.9","depd":"2.0.0","destroy":"1.2.0","encodeurl":"1.0.2","escape-html":"1.0.3","finalhandler":"1.2.0","mime":"1.6.0","ms":"2.1.3","on-finished":"2.4.1","range-parser":"1.2.1","safe-buffer":"5.2.1"}},"node_modules/serve-static":{"version":"1.15.0","license":"MIT","dependencies":{"encodeurl":"1.0.2","escape-html":"1.0.3","parseurl":"1.3.3","send":"0.18.0","serve-static":"1.15.0"}}}}
+        scan_scope: direct
+        include_dev: false
+        output_dir: harness-output/sealed
+      expect:
+        status: sealed
+        receipt:
+          schema: runx.receipt.v1
+          state: sealed
+          disposition: closed
+          reason_code: process_closed
+
+    - name: sbom-maker-refused-no-lockfile
+      runner: default
+      inputs:
+        target_name: "test-project"
+        target_repo: "https://github.com/example/test-project"
+        target_ref: "abc123def456"
+      expect:
+        status: failure
+
+runx:
+  mutating: false
+  idempotency:
+    key: lockfile_sha256
+  scopes:
+    - dependencies.read
+    - license.classify
+  policy:
+    data_classification: public_dependency_metadata
+    network:
+      allowed: []
+      forbidden:
+        - private repositories
+        - package installation
+        - source code execution
+        - external registry queries
+    verifier_notes:
+      - Every component is extracted directly from package-lock.json without network resolution.
+      - License classification is derived from lockfile metadata fields (package.license, package.licenses).
+      - No external API calls are made during execution.
+  artifacts:
+    emits:
+      - sbom_cyclonedx_result
+      - evidence_json
+      - report_md
+      - bom_json
+    wrap_as: sbom_cyclonedx_packet
+
+runners:
+  default:
+    default: true
+    type: cli-tool
+    command: /usr/bin/env
+    args:
+      - node
+      - run.mjs
+    scopes:
+      - dependencies.read
+      - license.classify
+    policy:
+      reads:
+        - public npm package lockfiles
+      writes:
+        - evidence.json
+        - report.md
+        - bom.json
+      disallows:
+        - installing target packages
+        - executing target project code
+        - querying external registries
+        - using private repository contents
+    inputs:
+      target_name:
+        type: string
+        required: true
+        description: Human-readable project name.
+      target_repo:
+        type: string
+        required: true
+        description: Public source repository URL.
+      target_ref:
+        type: string
+        required: false
+        description: Immutable commit, tag, or release reference.
+      package_lock_path:
+        type: string
+        required: false
+        description: Local package-lock.json path inside the skill directory.
+      package_lock_json:
+        type: string
+        required: false
+        description: Inline package-lock.json content (for harness testing).
+      package_lock_url:
+        type: string
+        required: false
+        description: Public package-lock.json URL (HTTPS only).
+      scan_scope:
+        type: string
+        required: false
+        default: direct
+        description: direct or all dependencies.
+      include_dev:
+        type: boolean
+        required: false
+        default: false
+        description: Include development dependencies.
+      output_dir:
+        type: string
+        required: false
+        description: Directory inside the skill directory where artifacts should be written.
+    outputs:
+      sbom_cyclonedx_result: object
+      evidence_json: object
+      report_md: string
+      bom_json: object
